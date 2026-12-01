@@ -13,6 +13,7 @@
 |   SPDX-License-Identifier: GPL-2.0-or-later               |
 \*---------------------------------------------------------*/
 
+#include <algorithm>
 #include <vector>
 #include "LogManager.h"
 #include "MSIMotherboard761Controller.h"
@@ -52,6 +53,15 @@ static const std::vector<MSI_ZONE> zone_set2 =
     MSI_ZONE_JARGB_2,
     MSI_ZONE_JARGB_3,
     MSI_ZONE_J_PIPE_1,
+};
+
+static const std::vector<MSI_ZONE> zone_set1_with_jrgb =
+{
+    MSI_ZONE_JAF,
+    MSI_ZONE_JARGB_1,
+    MSI_ZONE_JARGB_2,
+    MSI_ZONE_JARGB_3,
+    MSI_ZONE_J_RGB_1,
 };
 
 static const std::string board_names[] =
@@ -118,7 +128,7 @@ static const mystic_light_761_config board_configs[] =
     { &(board_names[12]), 0,  0,  0, 1, &zone_set1,  MSIMotherboard761Controller::DIRECT_MODE_ZONE_BASED },     // MSI B850M GAMING PLUS WIFI
     { &(board_names[13]), 0,  0,  0, 1, &zone_set1,  MSIMotherboard761Controller::DIRECT_MODE_ZONE_BASED },     // MSI PRO X870E-P WIFI
     { &(board_names[14]), 0,  0,  0, 1, &zone_set1,  MSIMotherboard761Controller::DIRECT_MODE_ZONE_BASED },     // MSI MPG X870I EDGE TI EVO WIFI (MS-7E50)
-    { &(board_names[15]), 0,  0,  0, 1, &zone_set1,  MSIMotherboard761Controller::DIRECT_MODE_ZONE_BASED },     // MSI B850 GAMING PLUS WIFI (MS-7E56)
+    { &(board_names[15]), 0,  0,  0, 1, &zone_set1_with_jrgb, MSIMotherboard761Controller::DIRECT_MODE_ZONE_BASED }, // MSI B850 GAMING PLUS WIFI (MS-7E56)
     { &(board_names[16]), 0,  0,  0, 1, &zone_set1,  MSIMotherboard761Controller::DIRECT_MODE_ZONE_BASED },     // MSI PRO X870-P WIFI
     { &(board_names[17]), 0,  10, 0, 1, &zone_set2,  MSIMotherboard761Controller::DIRECT_MODE_ZONE_BASED },     // MSI MPG X870E EDGE TI WIFI
     { &(board_names[18]), 0,  0,  0, 1, &zone_set1,  MSIMotherboard761Controller::DIRECT_MODE_ZONE_BASED },     // MSI MAG B850 TOMAHAWK MAX WIFI
@@ -332,25 +342,31 @@ MSIMotherboard761Controller::MSIMotherboard761Controller(hid_device* handle, con
             data->jargb2.zone           = MSI_ZONE_JARGB_2;
             data->jargb3.zone           = MSI_ZONE_JARGB_3;
             data->jpipe1.zone           = MSI_ZONE_J_PIPE_1;
+            bool jrgb1_supported = std::find(supported_zones->begin(), supported_zones->end(), MSI_ZONE_J_RGB_1) != supported_zones->end();
+            data->jrgb1.zone     = jrgb1_supported ? MSI_ZONE_J_RGB_1 : MSI_ZONE_NONE;
 
             data->jaf.packet.hdr0       = 0x08;
             data->jargb1.packet.hdr0    = 0x04;
             data->jargb2.packet.hdr0    = 0x04;
             data->jargb3.packet.hdr0    = 0x04;
             data->jpipe1.packet.hdr0    = 0x06;
+            data->jrgb1.packet.hdr0     = 0x06;
 
             data->jaf.packet.hdr1       = 0x00;
             data->jargb1.packet.hdr1    = 0x00;
             data->jargb2.packet.hdr1    = 0x01;
             data->jargb3.packet.hdr1    = 0x02;
             data->jpipe1.packet.hdr1    = 0x00;
+            data->jrgb1.packet.hdr1     = 0x00;
 
             init_packet(&data->jaf);
             init_packet(&data->jargb1);
             init_packet(&data->jargb2);
             init_packet(&data->jargb3);
             init_packet(&data->jpipe1);
+            init_packet(&data->jrgb1);
             data->jpipe1.packet.hdr2 = numof_pipe1_leds;
+            data->jrgb1.packet.hdr2  = 1;
         }
 
         /*-------------------------------------------------*\
@@ -449,7 +465,7 @@ bool MSIMotherboard761Controller::Update
     )
 {
     bool flag = true;
-    FeaturePacket_Zone_761* packets[] = { &data->jaf, &data->jargb1, &data->jargb2, &data->jargb3, &data->jpipe1 };
+    FeaturePacket_Zone_761* packets[] = { &data->jaf, &data->jargb1, &data->jargb2, &data->jargb3, &data->jpipe1, &data->jrgb1 };
 
     SendConfiguration();
 
@@ -460,6 +476,11 @@ bool MSIMotherboard761Controller::Update
     for(unsigned int i = 0; i < sizeof(packets) / sizeof(packets[0]); i++)
     {
         FeaturePacket_Zone_761* packet = packets[i];
+
+        if(packet->zone == MSI_ZONE_NONE)
+        {
+            continue;
+        }
 
         if((packet->zone == MSI_ZONE_J_PIPE_1) && (numof_pipe1_leds == 0))
         {
@@ -544,6 +565,9 @@ void MSIMotherboard761Controller::SetLedColor
         break;
     case MSI_ZONE_J_PIPE_1:
         ptr = &data->jpipe1;
+        break;
+    case MSI_ZONE_J_RGB_1:
+        ptr = &data->jrgb1;
         break;
     default:
         break;
@@ -688,6 +712,9 @@ void MSIMotherboard761Controller::SetZoneLEDCount
         case MSI_ZONE_JARGB_3:
             packet = &data->jargb3;
             break;
+        case MSI_ZONE_J_RGB_1:
+            packet = &data->jrgb1;
+            break;
         default:
             return;
     }
@@ -748,6 +775,9 @@ size_t MSIMotherboard761Controller::GetMaxDirectLeds
         case MSI_ZONE_JARGB_2:
         case MSI_ZONE_JARGB_3:
             return 240;
+            break;
+        case MSI_ZONE_J_RGB_1:
+            return 1;
             break;
         case MSI_ZONE_J_PIPE_1:
             return numof_pipe1_leds;
